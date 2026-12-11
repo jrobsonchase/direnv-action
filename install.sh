@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# A good old bash | curl script for direnv.
+# Install direnv from an attested GitHub release.
 #
 set -euo pipefail
 
@@ -17,6 +17,12 @@ set -euo pipefail
 
   at_exit() {
     ret=$?
+    if [[ -n "${download_path:-}" ]]; then
+      rm -f -- "$download_path"
+    fi
+    if [[ -n "${download_dir:-}" ]]; then
+      rmdir -- "$download_dir"
+    fi
     if [[ $ret -gt 0 ]]; then
       log "the script failed with error $ret.\n" \
         "\n" \
@@ -27,10 +33,14 @@ set -euo pipefail
   }
   trap at_exit EXIT
 
+  command -v gh >/dev/null 2>&1 || die "installation requires the GitHub CLI (gh)"
+
   kernel=$(uname -s | tr "[:upper:]" "[:lower:]")
+  exe=
   case "${kernel}" in
-    mingw*)
+    msys*|mingw*)
       kernel=windows
+      exe=.exe
       ;;
   esac
   case "$(uname -m)" in
@@ -69,33 +79,34 @@ set -euo pipefail
   fi
   echo "bin_path=$bin_path"
 
-  if [[ -n "${version:-}" ]]; then
-    release="tags/${version}"
-  else
-    release="latest"
+  release_tag=${version:-}
+  if [[ -z "$release_tag" ]]; then
+    release_tag=$(gh release view --repo github.com/direnv/direnv --json tagName --jq '.tagName')
   fi
-  echo "release=$release"
+  [[ -n "$release_tag" ]] || die "could not resolve the latest direnv release"
+  echo "release=$release_tag"
 
-  log "looking for a download URL"
-  download_url=$(
-    curl -fL \
-		--retry 5 --retry-all-errors --header "authorization: Bearer ${GITHUB_TOKEN}" \
-		"https://api.github.com/repos/direnv/direnv/releases/$release" \
-    | grep browser_download_url \
-    | cut -d '"' -f 4 \
-    | grep "direnv.$kernel.$machine"
-  )
-  echo "download_url=$download_url"
+  log "verifying release attestation"
+  gh release verify "$release_tag" --repo github.com/direnv/direnv
 
-  log "downloading"
-  curl -o "$bin_path/direnv" -fL "$download_url"
-  chmod a+x "$bin_path/direnv"
+  asset_name="direnv.$kernel-$machine$exe"
+  download_dir=$(mktemp -d "$bin_path/.direnv.XXXXXX")
+  download_path="$download_dir/$asset_name"
+  log "downloading $asset_name"
+  gh release download "$release_tag" --repo github.com/direnv/direnv \
+    --pattern "$asset_name" --dir "$download_dir"
+
+  log "verifying downloaded asset"
+  gh release verify-asset "$release_tag" "$download_path" --repo github.com/direnv/direnv
+
+  chmod a+x "$download_path"
+  mv -f -- "$download_path" "$bin_path/direnv$exe"
 
   cat <<DONE
 
 The direnv binary is now available in:
 
-    $bin_path/direnv
+    $bin_path/direnv$exe
 
 The last step is to configure your shell to use it. For example for bash, add
 the following lines at the end of your ~/.bashrc:

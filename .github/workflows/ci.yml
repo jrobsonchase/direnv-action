@@ -3,10 +3,13 @@ on:
 
 name: Continuous integration
 
+permissions:
+  contents: read
+
 jobs:
   action:
     name: Run Action
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
-      - uses: ./
+      - uses: actions/checkout@v7.0.1
+      - uses: $/
