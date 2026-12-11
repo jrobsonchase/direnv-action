@@ -1,6 +1,10 @@
 name: 'direnv-flakes'
 description: 'Install, allow, and load direnv using nix flakes'
-inputs: {}
+inputs:
+  version:
+    description: 'direnv release tag to install (for example, v2.38.2); defaults to latest'
+    required: false
+    default: ''
 outputs: {}
 runs:
   using: "composite"
@@ -26,8 +30,12 @@ runs:
         else
           echo "cache miss, skipping import"
         fi
-    - run: GITHUB_TOKEN=${{ github.token }} bash ${{ github.action_path }}/install.sh
+    - run: bash "$ACTION_PATH/install.sh"
       shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ github.token }}
+        version: ${{ inputs.version }}
     - run: direnv allow
       shell: bash
     - run: direnv export gha >> "$GITHUB_ENV"
